@@ -4,7 +4,7 @@
 import { LitElement, html, css, nothing } from "./lit.js";
 
 // Must match VERSION in const.py (a test checks this).
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.0.1";
 
 // The integration's sensors, found by their key so renamed entities still work.
 const KEYS = {
@@ -28,14 +28,14 @@ const DEFAULTS = {
 const TEXT = {
   en: {
     today: "Today", yesterday: "Yesterday", month: "This month", lastMonth: "Last month", total: "Lifetime", since: "Since",
-    earning: "Earning", spending: "Spending", idle: "Idle",
+    earning: "Earning", spending: "Spending", idle: "Idle", noData: "No data",
     pace: "Pace", perMonth: "/month", payback: "Paid back by", years: "y", efficiency: "Efficiency",
     missing: "Battery ROI isn't set up yet. Add it under Settings → Devices & services.",
     updated: "Battery ROI was updated. Tap here to load the new card.",
   },
   nl: {
     today: "Vandaag", yesterday: "Gisteren", month: "Deze maand", lastMonth: "Vorige maand", total: "Totaal", since: "Sinds",
-    earning: "Verdient", spending: "Kost", idle: "Rust",
+    earning: "Verdient", spending: "Kost", idle: "Rust", noData: "Geen gegevens",
     pace: "Tempo", perMonth: "/maand", payback: "Terugverdiend in", years: "jaar", efficiency: "Rendement",
     missing: "Battery ROI is nog niet ingesteld. Voeg het toe via Instellingen → Apparaten & diensten.",
     updated: "Battery ROI is bijgewerkt. Tik hier om de nieuwe kaart te laden.",
@@ -168,12 +168,13 @@ class BatteryRoiCard extends LitElement {
     return value > 0 ? "up" : "down";
   }
 
-  // Month-to-date profit projected over the whole month. The month starts at
-  // the sensor's last_reset, which is in Home Assistant's time zone, not the
-  // browser's. Hidden in the first day, when a few hours would be blown up 30x.
+  // Month-to-date profit projected over the whole month, from the moment that
+  // was really counted from (month start, install or reset). That is in Home
+  // Assistant's time zone, not the browser's. Hidden in the first day, when a
+  // few hours would be blown up 30x.
   _pace(entityId) {
     const monthly = this._num(entityId);
-    const start = this.hass.states[entityId]?.attributes?.last_reset;
+    const start = this.hass.states[entityId]?.attributes?.counting_from;
     if (monthly === null || !start) return null;
     const [year, month] = start.split("-").map(Number);
     const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -233,7 +234,7 @@ class BatteryRoiCard extends LitElement {
     const efficiency = this._num(c.efficiency);
     const rateTrend = this._trend(rate);
     const rateText =
-      rateTrend === "flat" ? t.idle : rateTrend === "up" ? t.earning : t.spending;
+      rate === null ? t.noData : rateTrend === "flat" ? t.idle : rateTrend === "up" ? t.earning : t.spending;
 
     const stale = rateAttrs.version && rateAttrs.version !== CARD_VERSION;
 
@@ -248,7 +249,7 @@ class BatteryRoiCard extends LitElement {
           ${this.hass.states[c.total] ? this._tile(t.total, c.total, undefined, "wide") : nothing}
         </div>
         <button class="ticker" @click=${() => this._moreInfo(c.rate)}>
-          <span class="live ${rateTrend}">
+          <span class="live ${rate === null ? "none" : rateTrend}">
             ${rateText} ${rate === null ? "" : `${this._money(Math.abs(rate))}/h`}
           </span>
           <span class="meta">
@@ -351,6 +352,9 @@ class BatteryRoiCard extends LitElement {
     .flat .value,
     .live.flat {
       color: var(--primary-text-color);
+    }
+    .live.none {
+      color: var(--warning-color, #ffa600);
     }
     .ticker {
       display: flex;
