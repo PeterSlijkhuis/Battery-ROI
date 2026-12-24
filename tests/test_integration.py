@@ -454,3 +454,85 @@ async def test_options_change_cancels_a_running_backfill(hass: HomeAssistant, fr
         assert await hass.config_entries.async_unload(entry.entry_id)
         await asyncio.sleep(0)
         assert all(task.done() for task in tasks)
+
+
+async def test_missing_source_raises_a_repair_until_it_is_back(hass: HomeAssistant, freezer) -> None:
+    """A renamed or removed sensor stops the books, so the user has to hear about it."""
+    from homeassistant.helpers import issue_registry as ir
+
+    freezer.move_to("2026-09-26 10:00:00+02:00")
+    await _setup(hass, freezer)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    issues = ir.async_get(hass)
+    key = (DOMAIN, f"source_missing_{entry.entry_id}")
+
+    hass.states.async_remove("sensor.home_battery_power")
+    await _run(hass, freezer, timedelta(minutes=10))
+    assert issues.async_get_issue(*key) is None  # a restart or short outage is not worth a warning
+    await _run(hass, freezer, timedelta(minutes=6))
+    assert issues.async_get_issue(*key).translation_placeholders == {"sensors": "- `sensor.home_battery_power`"}
+
+    hass.states.async_set("sensor.home_battery_power", "0", {"unit_of_measurement": "W"})
+    await _run(hass, freezer, TICK)
+    assert issues.async_get_issue(*key) is None
+
+    # Pointing Battery ROI at another sensor reloads it, which clears the warning too.
+    hass.states.async_remove("sensor.home_battery_power")
+    await _run(hass, freezer, timedelta(minutes=16))
+    assert issues.async_get_issue(*key)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert issues.async_get_issue(*key) is None
+
+
+async def test_missing_price_sensor_with_a_fixed_tariff_is_fine(hass: HomeAssistant, freezer) -> None:
+    await _setup(hass, freezer)
+    hub = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    hass.states.async_remove("sensor.tariff")
+    assert hub._unreadable() == ["sensor.tariff"]
+    hub.config["price_fixed"] = 0.25
+    assert hub._unreadable() == []
+
+
+async def test_month_counts_from_the_reset_or_the_install(hass: HomeAssistant, freezer) -> None:
+    """The card's pace divides by the days that were really counted."""
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    freezer.move_to("2026-12-10 10:00:00+01:00")
+    await _setup(hass, freezer)
+
+    def attrs(key: str) -> dict:
+        return hass.states.get(f"sensor.battery_roi_{key}").attributes
+
+    assert attrs("profit_this_month")["counting_from"].startswith("2026-12-10T10:00:00")
+
+    freezer.move_to("2026-12-14 22:58:00+01:00")
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.battery_roi_reset_totals"}, blocking=True
+    )
+    for key in ("profit_total", "profit_today", "profit_this_month"):
+        assert attrs(key)["last_reset"].startswith("2026-12-14T22:58:00")
+    assert attrs("profit_this_month")["counting_from"].startswith("2026-12-14T22:58:00")
+
+    freezer.move_to("2027-01-02 10:00:00+01:00")
+    await _run(hass, freezer, TICK)
+    assert attrs("profit_today")["last_reset"].startswith("2027-01-02T00:00:00")
+    assert attrs("profit_this_month")["last_reset"].startswith("2027-01-01T00:00:00")
+    assert attrs("profit_this_month")["counting_from"].startswith("2027-01-01T00:00:00")
+
+
+async def test_backfill_after_a_reset_keeps_the_statistics_cycle(hass: HomeAssistant, freezer) -> None:
+    from unittest.mock import patch
+
+    freezer.move_to("2026-12-14 10:00:00+01:00")
+    await _setup(hass, freezer)
+    hub = hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+    await hub.async_reset()
+    reset_at = hub.acc.totals.reset_at
+
+    async def load(*args):
+        return {}, None
+
+    with patch("custom_components.battery_roi.backfill.async_load", load):
+        await hub._async_backfill("2026-12-01")
+    assert hub.acc.totals.reset_at == reset_at
+    month = hass.states.get("sensor.battery_roi_profit_this_month")
+    assert month.attributes["counting_from"].startswith("2026-12-01T00:00:00")

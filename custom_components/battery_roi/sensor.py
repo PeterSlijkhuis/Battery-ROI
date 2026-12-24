@@ -45,6 +45,19 @@ async def async_setup_entry(
         at = hub.acc.totals.reset_at
         return None if at is None else datetime.fromisoformat(at)
 
+    def cycle(day: str | None) -> datetime | None:
+        # Today and this month also start over at a reset, not only at midnight.
+        return _latest(_start_of(day), reset_at())
+
+    def month_start() -> str | None:
+        month = hub.acc.totals.month_key
+        return month and f"{month}-01"
+
+    def counting_from() -> str | None:
+        since = hub.acc.totals.since
+        start = _latest(_start_of(month_start()), since and datetime.fromisoformat(since))
+        return start and start.isoformat()
+
     entities = [
         RateSensor(
             hub, entry, "rate",
@@ -65,13 +78,15 @@ async def async_setup_entry(
             lambda: _round(hub.acc.totals.today),
             lambda: {"last_period": _round(hub.acc.totals.yesterday)},
             # Without it, statistics book the midnight drop to 0 as a loss.
-            lambda: _start_of(hub.acc.totals.day),
+            lambda: cycle(hub.acc.totals.day),
         ),
         money(
             "profit_this_month",
             lambda: _round(hub.acc.totals.month),
-            lambda: {"last_period": _round(hub.acc.totals.last_month)},
-            lambda: _start_of(hub.acc.totals.month_key and f"{hub.acc.totals.month_key}-01"),
+            # The card's pace needs the days really counted, which last_reset does not
+            # tell after a backfill or in the month of installation.
+            lambda: {"last_period": _round(hub.acc.totals.last_month), "counting_from": counting_from()},
+            lambda: cycle(month_start()),
         ),
         RoiSensor(
             hub, entry, "energy_charged",
@@ -117,6 +132,10 @@ def _paid_back_on(years: float | None) -> str | None:
 def _start_of(day: str | None) -> datetime | None:
     """Local midnight at the start of an ISO date."""
     return None if day is None else dt_util.start_of_local_day(date.fromisoformat(day))
+
+
+def _latest(*moments: datetime | None) -> datetime | None:
+    return max((m for m in moments if m), default=None)
 
 
 def _round(value: float | None, digits: int = 2) -> float | None:

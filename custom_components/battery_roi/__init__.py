@@ -13,6 +13,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_state_change_event,
@@ -23,7 +24,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from . import backfill
-from .accumulator import Accumulator, Sample
+from .accumulator import MAX_GAP, Accumulator, Sample
 from .const import (
     CARD_URL,
     CONF_CHARGE_POWER,
@@ -165,6 +166,8 @@ class BatteryRoiHub:
         self.acc = Accumulator()
         self.live: dict[str, float | None] = {}
         self._unsubs: list = []
+        self._issue_id = f"source_missing_{entry.entry_id}"
+        self._unreadable_since: datetime | None = None
 
     async def async_start(self) -> None:
         self.acc = Accumulator(await self.store.async_load())
@@ -205,6 +208,8 @@ class BatteryRoiHub:
             return
         acc.totals.since = start.isoformat()
         acc.totals.backfilled_from = install
+        # Same statistics cycle as before, or the replayed totals would be booked as a new one.
+        acc.totals.reset_at = before.totals.reset_at
         self.acc = acc
         self._sample()
         await self.store.async_save(self.acc.as_dict())
@@ -218,6 +223,7 @@ class BatteryRoiHub:
     async def async_stop(self) -> None:
         for unsub in self._unsubs:
             unsub()
+        ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
         await self.store.async_save(self.acc.as_dict())
 
     @callback
@@ -229,6 +235,31 @@ class BatteryRoiHub:
     @callback
     def _on_tick(self, now) -> None:
         self._sample()
+        self._check_sources()
+
+    def _unreadable(self) -> list[str]:
+        """Sensors the profit depends on that give no number now."""
+        keys = [k for k in _PROFIT_KEYS if k != CONF_PRICE or self._fixed_price(dt_util.now()) is None]
+        return [e for e in self._entities(*keys) if _float(self.hass.states.get(e)) is None]
+
+    @callback
+    def _check_sources(self) -> None:
+        """Raise a repair when a sensor stays away longer than the gap the books can bridge."""
+        missing = self._unreadable()
+        now = dt_util.utcnow()
+        if not missing:
+            self._unreadable_since = None
+            ir.async_delete_issue(self.hass, DOMAIN, self._issue_id)
+            return
+        self._unreadable_since = self._unreadable_since or now
+        if now - self._unreadable_since > MAX_GAP:
+            ir.async_create_issue(
+                self.hass, DOMAIN, self._issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="source_missing",
+                translation_placeholders={"sensors": "\n".join(f"- `{e}`" for e in missing)},
+            )
 
     async def async_reset(self) -> None:
         """Forget all totals; tracking starts again now."""

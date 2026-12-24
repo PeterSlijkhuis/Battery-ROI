@@ -231,8 +231,9 @@ A small or negative number on a fixed contract is not a bug: it is what the batt
 | **Lifetime** tile | Everything the battery has earned since you set up Battery ROI (or last pressed *Reset totals*), with the start date underneath |
 | Arrow and color | Green arrow up = earned money, red arrow down = cost money, grey = (about) zero |
 | *Earning / Spending / Idle €…/h* | What the battery earns or costs **right now**, per hour |
+| *No data* | A battery power or price sensor gives no value, so nothing is counted. After 15 minutes a warning under **Settings → Repairs** names the sensor |
 | Price, ☀ kW, 🔋 % | Current price per kWh, solar production and battery level (only if you set those sensors) |
-| Pace | This month's profit projected to a full month |
+| Pace | This month's profit projected to a full month, from the days really counted |
 | Paid back by | Month the battery has paid for itself at the rate so far, with the years left |
 | Efficiency | kWh out ÷ kWh in; 80 to 90% is normal for home batteries |
 
@@ -273,6 +274,7 @@ How far back it can go depends on what Home Assistant kept:
 - *Profit is negative on day one* → normal while the battery is charging, see [Your first day](#your-first-day-why-the-numbers-look-odd).
 - *Profit goes down while the battery is **discharging*** → the sign is flipped. Change **Positive power means** (step 4 via Configure), or check your grid power sensor, then **Reset totals**.
 - *Profit is far too small or large* → check the price sensor's unit (per kWh, per MWh and subunits like ct, öre and p are handled) and that *Extra cost* is only filled in for raw market prices.
+- *Card says No data* → a sensor was renamed, replaced or is offline. Pick the new one via **Configure**; to fill the gap, change **Battery installed on** by a day so the history is replayed.
 - *Card says Battery ROI isn't set up* → finish step 4, then refresh the browser.
 - *Card doesn't appear in the card list, or "Custom element doesn't exist: battery-roi-card"* → the page was loaded before Battery ROI was installed, and Home Assistant never adds a new card to a page that is already open. In a browser press Ctrl+F5. In the phone app close the app completely (swipe it away) and open it again. Still missing? **Settings → Companion app → Troubleshooting → Reset frontend cache**, then close and reopen the app once more.
 

@@ -233,5 +233,11 @@
         "name": "Terugverdientijd"
       }
     }
+  },
+  "issues": {
+    "source_missing": {
+      "title": "Een sensor voor Battery ROI ontbreekt",
+      "description": "Battery ROI kan deze sensoren al meer dan 15 minuten niet uitlezen:\n\n{sensors}\n\nTot ze terug zijn wordt de winst niet geteld of klopt die mogelijk niet. Is een sensor hernoemd of vervangen? Kies dan de nieuwe via **Instellingen → Apparaten & diensten → Battery ROI → Configureren**."
+    }
   }
 }

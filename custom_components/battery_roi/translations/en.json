@@ -233,5 +233,11 @@
         "name": "Payback"
       }
     }
+  },
+  "issues": {
+    "source_missing": {
+      "title": "A sensor for Battery ROI is missing",
+      "description": "Battery ROI has not been able to read these sensors for over 15 minutes:\n\n{sensors}\n\nUntil they are back, profit is not counted or may be wrong. If a sensor was renamed or replaced, pick the new one under **Settings → Devices & services → Battery ROI → Configure**."
+    }
   }
 }
